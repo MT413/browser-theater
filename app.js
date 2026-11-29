@@ -5,16 +5,24 @@
 const CONFIG = {
   // 他アプリと部屋が混ざらないよう、自分専用の文字列に変更する
   appId: 'browser-theater-CHANGE-ME',
-  // バージョン固定（最新版はAPIが変わる可能性があるため）
-  trysteroUrl: 'https://esm.run/trystero@0.27.0',
+  // Trysteroのバージョン。URLの ?lib=0.27.0 などで切り替え可能（全員が同じ版である必要あり）
+  // 既定は 0.21.8（0.27.0 はP2P確立後に入室通知が来ない事象を確認したため）
+  trysteroVersions: ['0.21.8', '0.27.0'],
+  trysteroDefault: '0.21.8',
   // P2Pが通らない環境向けのTURNサーバ（任意）。例:
   // [{ urls: 'turn:turn.example.com:3478', username: 'user', credential: 'pass' }]
   turn: [],
 };
 
+const LIB_VERSION = (() => {
+  const v = new URLSearchParams(location.search).get('lib');
+  return CONFIG.trysteroVersions.includes(v) ? v : CONFIG.trysteroDefault;
+})();
+CONFIG.trysteroUrl = `https://esm.run/trystero@${LIB_VERSION}`;
+
 // ===================== 診断 =====================
 // index.html 内の診断パネル（window.BTDiag）へ状況を報告
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 const diag = window.BTDiag || { set() {}, error() {}, event() {} };
 window.BT_APP_VERSION = APP_VERSION;
 diag.set('app', 'ok', `v${APP_VERSION}`);
@@ -22,16 +30,21 @@ diag.set('app', 'ok', `v${APP_VERSION}`);
 // ===================== WebRTC 監視 =====================
 // ブラウザ標準の RTCPeerConnection を包み、接続の試行・状態・経路候補の種類を記録する
 // 経路候補: host=端末自身のアドレス / srflx=STUNで判明した外向きアドレス / relay=TURN経由
-const rtcStats = { created: 0, checking: 0, connected: 0, failed: 0, disconnected: 0, cand: { host: 0, srflx: 0, relay: 0, prflx: 0 } };
+const rtcStats = { created: 0, checking: 0, connected: 0, failed: 0, disconnected: 0, dtlsOk: 0, dtlsFail: 0, dcOpen: 0, dcMsg: 0, cand: { host: 0, srflx: 0, relay: 0, prflx: 0 } };
 function rtcSummary() {
   const c = rtcStats.cand;
-  return `試行${rtcStats.created} / 確立${rtcStats.connected} / 失敗${rtcStats.failed} / 切断${rtcStats.disconnected}`
+  return `試行${rtcStats.created} / ICE確立${rtcStats.connected} / 失敗${rtcStats.failed} / 切断${rtcStats.disconnected}`
+    + `・DTLS確立${rtcStats.dtlsOk}/失敗${rtcStats.dtlsFail}・データチャネル開通${rtcStats.dcOpen}・受信${rtcStats.dcMsg}件`
     + `・経路候補 host${c.host} srflx${c.srflx} relay${c.relay}`;
 }
 function updateRtcDiag() {
   const st = rtcStats.connected ? 'ok' : rtcStats.failed ? 'ng' : rtcStats.created ? 'wait' : 'skip';
   let hint = '';
-  if (rtcStats.connected) hint = '';
+  if (peers.size) hint = '';
+  else if (rtcStats.connected && !rtcStats.dcOpen) hint = '（経路は確立したがデータチャネルが開いていない）';
+  else if (rtcStats.dcOpen && !rtcStats.dcMsg) hint = '（データチャネルは開いたがデータが届いていない）';
+  else if (rtcStats.dcMsg) hint = '（データは届いているがライブラリが入室を通知していない）';
+  else if (rtcStats.connected) hint = '';
   else if (!rtcStats.created) hint = '（まだ試行なし＝相手の接続情報が届いていない）';
   else if (!rtcStats.cand.srflx && !rtcStats.cand.relay && rtcStats.cand.host) hint = '（外向きアドレスが取れていない＝STUNに届かない可能性）';
   else if (rtcStats.failed && !rtcStats.connected) hint = '（P2P失敗＝TURNが必要な可能性）';
@@ -40,11 +53,39 @@ function updateRtcDiag() {
 (() => {
   const Native = window.RTCPeerConnection;
   if (!Native) { diag.set('webrtc', 'ng', 'RTCPeerConnection がない'); return; }
+  const watchChannel = (n, ch, side) => {
+    let first = true;
+    ch.addEventListener('open', () => { rtcStats.dcOpen++; diag.event(`WebRTC#${n} データチャネル開通（${side} "${ch.label}"）`); updateRtcDiag(); });
+    ch.addEventListener('close', () => diag.event(`WebRTC#${n} データチャネル閉鎖（"${ch.label}"）`));
+    ch.addEventListener('error', (e) => diag.event(`WebRTC#${n} データチャネルエラー: ${e?.error?.message || e?.type}`));
+    ch.addEventListener('message', () => {
+      rtcStats.dcMsg++;
+      if (first) { first = false; diag.event(`WebRTC#${n} 初回データ受信（"${ch.label}"）`); }
+      updateRtcDiag();
+    });
+  };
   window.RTCPeerConnection = class extends Native {
+    createDataChannel(...args) {
+      const ch = super.createDataChannel(...args);
+      watchChannel(this.__btN, ch, '自分から');
+      return ch;
+    }
     constructor(...args) {
       super(...args);
       const n = ++rtcStats.created;
+      this.__btN = n;
       let last = '';
+      let lastConn = '';
+      this.addEventListener('datachannel', (e) => watchChannel(n, e.channel, '相手から'));
+      this.addEventListener('connectionstatechange', () => {
+        const s = this.connectionState;
+        if (s === lastConn) return;
+        lastConn = s;
+        if (s === 'connected') rtcStats.dtlsOk++;
+        if (s === 'failed') rtcStats.dtlsFail++;
+        if (['connected', 'failed', 'closed'].includes(s)) diag.event(`WebRTC#${n} 接続状態(DTLS含む): ${s}`);
+        updateRtcDiag();
+      });
       this.addEventListener('icecandidate', (e) => {
         const c = e.candidate;
         if (c) {
@@ -507,7 +548,7 @@ $('#joinForm').addEventListener('submit', async (e) => {
     diag.set('lib', 'wait', CONFIG.trysteroUrl);
     const T = await withTimeout(import(CONFIG.trysteroUrl), 20000, step);
     if (typeof T.joinRoom !== 'function') throw new Error('joinRoom が見つからない（ライブラリのバージョン違いの可能性）');
-    diag.set('lib', 'ok', CONFIG.trysteroUrl);
+    diag.set('lib', 'ok', `${CONFIG.trysteroUrl}（?lib= で切替可: ${CONFIG.trysteroVersions.join(' / ')}）`);
 
     step = '部屋への参加';
     joinStatus(`${step}中…`);
@@ -607,6 +648,7 @@ function watchRelays(T) {
       diag.set('signal', sigState,
         `送信EVENT${rs.sentEvent}（受理${rs.okTrue}/拒否${rs.okFalse}）・購読REQ${rs.sentReq}・受信EVENT${rs.recvEvent}`
         + `・NOTICE${rs.notice}・CLOSED${rs.closed}` + (rs.auth ? `・認証要求${rs.auth}` : ''));
+      updateRtcDiag();
       if (!reported30 && now() - startedAt > 30000) {
         reported30 = true;
         diag.event(`30秒経過: 相手${peers.size}人・${rtcSummary()}・受信EVENT${rs.recvEvent}`);
