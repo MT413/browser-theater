@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Browser Theater (lite)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <!-- 診断パネル: app.js と独立した通常スクリプト。app.js が読めない・落ちた場合も動く -->
+  <script>
+  (function () {
+    var ORDER = [
+      ['page', 'ページの配信方法'], ['secure', '安全な接続（HTTPS/localhost）'], ['micapi', 'マイクAPI'], ['crypto', '暗号機能（Web Crypto）'],
+      ['app', 'app.js の実行'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み'],
+      ['room', '部屋への参加'], ['relay', 'リレー接続'], ['peer', '相手との接続']
+    ];
+    var ICON = { ok: '✅', ng: '❌', wait: '⏳', skip: '➖' };
+    var D = window.BTDiag = { items: {}, errors: [] };
+    var ts = function () { return new Date().toTimeString().slice(0, 8); };
+    D.set = function (key, state, detail) { D.items[key] = { state: state, detail: detail || '' }; render(); };
+    D.error = function (msg) { D.errors.push(ts() + ' ' + msg); if (D.errors.length > 50) D.errors.shift(); render(); };
+    D.text = function () {
+      var lines = ['[Browser Theater 診断] ' + new Date().toISOString(), 'URL: ' + location.origin + location.pathname, 'UA: ' + navigator.userAgent];
+      ORDER.forEach(function (o) { var it = D.items[o[0]]; lines.push((it ? ICON[it.state] : '・') + ' ' + o[1] + (it && it.detail ? ' : ' + it.detail : '')); });
+      lines.push('--- エラー ---');
+      return lines.concat(D.errors.length ? D.errors : ['なし']).join('\n');
+    };
+    function render() {
+      var list = document.getElementById('diagList'); if (!list) return;
+      list.innerHTML = '';
+      ORDER.forEach(function (o) {
+        var it = D.items[o[0]], li = document.createElement('li');
+        li.textContent = (it ? ICON[it.state] : '・') + ' ' + o[1] + (it && it.detail ? '：' + it.detail : '');
+        if (it && it.state === 'ng') li.className = 'ng';
+        list.appendChild(li);
+      });
+      var errEl = document.getElementById('diagErrors');
+      errEl.textContent = D.errors.length ? D.errors.join('\n') : 'エラーなし';
+      var hasNg = ORDER.some(function (o) { return D.items[o[0]] && D.items[o[0]].state === 'ng'; }) || D.errors.length;
+      var diag = document.getElementById('diag');
+      diag.classList.toggle('bad', !!hasNg);
+      if (hasNg && !D.opened) { diag.open = true; D.opened = true; }
+    }
+    // 実行時エラー・読み込み失敗（script等）・未処理のPromise例外を収集
+    window.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && t !== window && (t.src || t.href)) D.error('ファイルの読み込み失敗: ' + (t.src || t.href));
+      else D.error((e.message || 'エラー') + (e.filename ? '（' + e.filename.split('/').pop() + ' ' + e.lineno + '行）' : ''));
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      D.error('未処理の例外: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+      var file = location.protocol === 'file:';
+      D.set('page', file ? 'ng' : 'ok', file ? 'file:// で開いている → ローカルサーバ経由（http://localhost:8000/）で開く' : location.origin);
+      D.set('secure', window.isSecureContext ? 'ok' : 'ng', window.isSecureContext ? '' : 'マイク・暗号機能が使えない（HTTPSかlocalhostで開く。IPアドレスのhttpは不可）');
+      var mic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+      D.set('micapi', mic ? 'ok' : 'ng', mic ? '' : 'navigator.mediaDevices がない');
+      var sub = !!(window.crypto && window.crypto.subtle);
+      D.set('crypto', sub ? 'ok' : 'ng', sub ? '' : 'crypto.subtle がない → 接続処理が動かない（HTTPSかlocalhostで開く）');
+      if (!D.items.app) D.set('app', 'wait', '読み込み中…');
+      setTimeout(function () {
+        if (!window.BT_APP_VERSION) D.set('app', 'ng', '実行されていない（app.js の差し替え漏れ・キャッシュ・読み込み失敗を確認）');
+      }, 4000);
+      // app.js が動いていない時に入室ボタンを押してもページが再読み込みされないようにする
+      document.getElementById('joinForm').addEventListener('submit', function (e) {
+        if (!window.BT_APP_VERSION) { e.preventDefault(); D.error('app.js 未実行のため入室処理が動かない'); document.getElementById('diag').open = true; }
+      });
+      document.getElementById('diagCopy').addEventListener('click', function () {
+        var txt = D.text();
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(function () { alertMsg('コピーした'); }, function () { window.prompt('コピーして共有', txt); });
+        else window.prompt('コピーして共有', txt);
+      });
+      function alertMsg(m) { var b = document.getElementById('diagCopy'); var o = b.textContent; b.textContent = m; setTimeout(function () { b.textContent = o; }, 1500); }
+      render();
+    });
+  })();
+  </script>
+</head>
+<body>
+  <!-- 入室ダイアログ（ここでのクリックが音声・自動再生の「ユーザー操作」になる） -->
+  <div id="join" class="modal">
+    <form id="joinForm" class="card">
+      <h1>Browser Theater</h1>
+      <p class="muted">同じURLを開いた人が同じ部屋に入る</p>
+      <label>表示名<input id="nameInput" maxlength="20" autocomplete="nickname" placeholder="未入力なら「名無し」"></label>
+      <label class="row"><input id="micInput" type="checkbox" checked> マイクを使う</label>
+      <button type="submit" id="joinBtn">入室</button>
+      <p id="joinMsg" class="muted small"></p>
+    </form>
+  </div>
+
+  <header>
+    <div class="brand">Browser Theater</div>
+    <div id="roomLabel" class="muted small"></div>
+    <button id="copyBtn" type="button">招待URLをコピー</button>
+    <span id="status" class="small"></span>
+  </header>
+
+  <main>
+    <section id="stage">
+      <div id="playerWrap">
+        <div id="playerHost"><div class="placeholder">動画URLを読み込むと全員の画面で同期再生</div></div>
+        <button id="resumeBtn" type="button" hidden>▶ クリックして同期再生</button>
+      </div>
+      <form id="srcForm" class="bar">
+        <input id="srcInput" placeholder="YouTube URL または .mp4 / .webm の直リンク">
+        <button type="submit">読込（全員）</button>
+        <label class="small nowrap">動画音量 <input id="vidVol" type="range" min="0" max="100" value="80"></label>
+      </form>
+    </section>
+
+    <aside>
+      <div class="panel">
+        <div class="bar">
+          <button id="micBtn" type="button">🎤 マイク</button>
+          <label class="small nowrap">VC音量 <input id="vcVol" type="range" min="0" max="100" value="100"></label>
+        </div>
+        <button id="audioUnlockBtn" type="button" hidden>🔈 VC音声を有効化</button>
+      </div>
+      <div class="panel">
+        <h2>参加者</h2>
+        <ul id="members"></ul>
+      </div>
+      <div class="panel chat">
+        <h2>チャット・接続ログ</h2>
+        <div id="chatLog"></div>
+        <form id="chatForm" class="bar">
+          <input id="chatInput" maxlength="200" placeholder="メッセージ">
+          <button type="submit">送信</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <details id="diag">
+    <summary>診断</summary>
+    <ul id="diagList"></ul>
+    <pre id="diagErrors"></pre>
+    <button id="diagCopy" type="button">診断情報をコピー</button>
+  </details>
+
+  <div id="audios" hidden></div>
+  <div id="toast"></div>
+  <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す -->
+  <script type="module" src="app.js?v=5"></script>
+</body>
+</html>
