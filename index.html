@@ -12,7 +12,7 @@
     var ORDER = [
       ['page', 'ページの配信方法'], ['secure', '安全な接続（HTTPS/localhost）'], ['micapi', 'マイクAPI'], ['crypto', '暗号機能（Web Crypto）'],
       ['app', 'app.js の実行'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み'],
-      ['room', '部屋への参加'], ['relay', 'リレー接続'], ['peer', '相手との接続']
+      ['room', '部屋への参加'], ['relay', 'リレー接続'], ['signal', 'リレー経由の送受信'], ['webrtc', 'WebRTC（P2P）接続'], ['peer', '相手との接続']
     ];
     var ICON = { ok: '✅', ng: '❌', wait: '⏳', skip: '➖' };
     var D = window.BTDiag = { items: {}, errors: [], events: [] };
@@ -152,6 +152,6 @@
   <div id="audios" hidden></div>
   <div id="toast"></div>
   <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す -->
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

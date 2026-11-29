@@ -14,10 +14,60 @@ const CONFIG = {
 
 // ===================== 診断 =====================
 // index.html 内の診断パネル（window.BTDiag）へ状況を報告
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 const diag = window.BTDiag || { set() {}, error() {}, event() {} };
 window.BT_APP_VERSION = APP_VERSION;
 diag.set('app', 'ok', `v${APP_VERSION}`);
+
+// ===================== WebRTC 監視 =====================
+// ブラウザ標準の RTCPeerConnection を包み、接続の試行・状態・経路候補の種類を記録する
+// 経路候補: host=端末自身のアドレス / srflx=STUNで判明した外向きアドレス / relay=TURN経由
+const rtcStats = { created: 0, checking: 0, connected: 0, failed: 0, disconnected: 0, cand: { host: 0, srflx: 0, relay: 0, prflx: 0 } };
+function rtcSummary() {
+  const c = rtcStats.cand;
+  return `試行${rtcStats.created} / 確立${rtcStats.connected} / 失敗${rtcStats.failed} / 切断${rtcStats.disconnected}`
+    + `・経路候補 host${c.host} srflx${c.srflx} relay${c.relay}`;
+}
+function updateRtcDiag() {
+  const st = rtcStats.connected ? 'ok' : rtcStats.failed ? 'ng' : rtcStats.created ? 'wait' : 'skip';
+  let hint = '';
+  if (rtcStats.connected) hint = '';
+  else if (!rtcStats.created) hint = '（まだ試行なし＝相手の接続情報が届いていない）';
+  else if (!rtcStats.cand.srflx && !rtcStats.cand.relay && rtcStats.cand.host) hint = '（外向きアドレスが取れていない＝STUNに届かない可能性）';
+  else if (rtcStats.failed && !rtcStats.connected) hint = '（P2P失敗＝TURNが必要な可能性）';
+  diag.set('webrtc', st, rtcSummary() + hint);
+}
+(() => {
+  const Native = window.RTCPeerConnection;
+  if (!Native) { diag.set('webrtc', 'ng', 'RTCPeerConnection がない'); return; }
+  window.RTCPeerConnection = class extends Native {
+    constructor(...args) {
+      super(...args);
+      const n = ++rtcStats.created;
+      let last = '';
+      this.addEventListener('icecandidate', (e) => {
+        const c = e.candidate;
+        if (c) {
+          const t = c.type || (String(c.candidate).match(/ typ (\w+)/) || [])[1];
+          if (t) rtcStats.cand[t] = (rtcStats.cand[t] || 0) + 1;
+        }
+        updateRtcDiag();
+      });
+      this.addEventListener('iceconnectionstatechange', () => {
+        const s = this.iceConnectionState;
+        if (s === last) return;
+        last = s;
+        if (s === 'checking') rtcStats.checking++;
+        if (s === 'connected' || s === 'completed') rtcStats.connected++;
+        if (s === 'failed') rtcStats.failed++;
+        if (s === 'disconnected') rtcStats.disconnected++;
+        if (['checking', 'connected', 'failed', 'disconnected', 'closed'].includes(s)) diag.event(`WebRTC#${n} ICE: ${s}`);
+        updateRtcDiag();
+      });
+      updateRtcDiag();
+    }
+  };
+})();
 
 // ===================== ユーティリティ =====================
 const $ = (s) => document.querySelector(s);
@@ -508,20 +558,63 @@ $('#joinForm').addEventListener('submit', async (e) => {
   log('入室。相手が見つかるまで数秒〜数十秒かかる場合あり');
 });
 
-// リレー（接続の仲介サーバ）との接続状態を定期確認
+// リレー（接続の仲介サーバ）との接続状態と送受信を監視
+// Nostrの応答: ["OK", id, true/false, 理由] / ["NOTICE", 内容] / ["CLOSED", id, 理由] / ["AUTH", …] / ["EVENT", …]
+const relayStats = { sentEvent: 0, sentReq: 0, recvEvent: 0, okTrue: 0, okFalse: 0, notice: 0, closed: 0, auth: 0 };
+const relayReasons = new Set();
+function hookSocket(url, ws) {
+  if (!ws || ws.__btHooked) return;
+  ws.__btHooked = true;
+  const host = String(url).replace(/^wss?:\/\//, '');
+  const origSend = ws.send.bind(ws);
+  ws.send = (data) => {
+    const t = typeof data === 'string' ? data.slice(0, 10) : '';
+    if (t.startsWith('["EVENT"')) relayStats.sentEvent++;
+    else if (t.startsWith('["REQ"')) relayStats.sentReq++;
+    return origSend(data);
+  };
+  ws.addEventListener('message', (e) => {
+    if (typeof e.data !== 'string') return;
+    const head = e.data.slice(0, 10);
+    if (head.startsWith('["EVENT"')) { relayStats.recvEvent++; return; }
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    const reason = (k, msg) => {
+      const key = `${host} ${k}: ${String(msg ?? '').slice(0, 120)}`;
+      if (!relayReasons.has(key)) { relayReasons.add(key); diag.error(`リレー ${key}`); }
+    };
+    if (m[0] === 'OK') { if (m[2]) relayStats.okTrue++; else { relayStats.okFalse++; reason('拒否', m[3]); } }
+    else if (m[0] === 'NOTICE') { relayStats.notice++; reason('NOTICE', m[1]); }
+    else if (m[0] === 'CLOSED') { relayStats.closed++; reason('CLOSED', m[2]); }
+    else if (m[0] === 'AUTH') { relayStats.auth++; reason('認証要求', ''); }
+  });
+  ws.addEventListener('close', () => diag.event(`リレー切断 ${host}`));
+}
 function watchRelays(T) {
   if (typeof T.getRelaySockets !== 'function') { diag.set('relay', 'skip', '確認手段なし'); return; }
+  const startedAt = now();
+  let reported30 = false;
   const check = () => {
     try {
       const socks = Object.entries(T.getRelaySockets() || {});
+      socks.forEach(([url, ws]) => hookSocket(url, ws));
       const open = socks.filter(([, ws]) => ws?.readyState === 1).length;
       if (!socks.length) diag.set('relay', 'ng', '接続先が0件（部屋の初期化に失敗した可能性。エラー欄を確認）');
       else diag.set('relay', open ? 'ok' : 'ng',
         `${open}/${socks.length} 接続中` + (open ? '' : '（ネットワーク・ファイアウォールでWebSocketが遮断されている可能性）'));
+      const rs = relayStats;
+      const sigState = rs.okFalse && !rs.okTrue ? 'ng' : rs.recvEvent ? 'ok' : 'wait';
+      diag.set('signal', sigState,
+        `送信EVENT${rs.sentEvent}（受理${rs.okTrue}/拒否${rs.okFalse}）・購読REQ${rs.sentReq}・受信EVENT${rs.recvEvent}`
+        + `・NOTICE${rs.notice}・CLOSED${rs.closed}` + (rs.auth ? `・認証要求${rs.auth}` : ''));
+      if (!reported30 && now() - startedAt > 30000) {
+        reported30 = true;
+        diag.event(`30秒経過: 相手${peers.size}人・${rtcSummary()}・受信EVENT${rs.recvEvent}`);
+      }
     } catch (err) { diag.set('relay', 'skip', `確認失敗: ${err.message}`); }
   };
-  setTimeout(check, 3000);
-  setInterval(check, 10000);
+  check();
+  setInterval(check, 2000);
 }
 
 function setupRoom() {
