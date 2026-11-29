@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Browser Theater (lite)</title>
+  <title>Browser Theater</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
-  <!-- 診断パネル: app.js と独立した通常スクリプト。app.js が読めない・落ちた場合も動く -->
+  <!-- 診断パネル: アプリ本体（js/）と独立した通常スクリプト。本体が読めない・落ちた場合も動く -->
   <script>
   (function () {
     var ORDER = [
       ['page', 'ページの配信方法'], ['secure', '安全な接続（HTTPS/localhost）'], ['micapi', 'マイクAPI'], ['crypto', '暗号機能（Web Crypto）'],
-      ['app', 'app.js の実行'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み'],
-      ['room', '部屋への参加'], ['relay', 'リレー接続'], ['signal', 'リレー経由の送受信'], ['webrtc', 'WebRTC（P2P）接続'], ['peer', '相手との接続']
+      ['app', 'アプリ本体の実行'], ['net', '接続方式'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み'],
+      ['room', '部屋への参加'], ['signal', '接続仲介（シグナリング）'], ['webrtc', 'WebRTC（P2P）接続'], ['peer', '相手との接続']
     ];
     var ICON = { ok: '✅', ng: '❌', wait: '⏳', skip: '➖' };
     var D = window.BTDiag = { items: {}, errors: [], events: [] };
@@ -69,11 +69,11 @@
       D.set('crypto', sub ? 'ok' : 'ng', sub ? '' : 'crypto.subtle がない → 接続処理が動かない（HTTPSかlocalhostで開く）');
       if (!D.items.app) D.set('app', 'wait', '読み込み中…');
       setTimeout(function () {
-        if (!window.BT_APP_VERSION) D.set('app', 'ng', '実行されていない（app.js の差し替え漏れ・キャッシュ・読み込み失敗を確認）');
+        if (!window.BT_APP_VERSION) D.set('app', 'ng', '実行されていない（js フォルダのアップロード漏れ・キャッシュ・読み込み失敗を確認）');
       }, 4000);
       // app.js が動いていない時に入室ボタンを押してもページが再読み込みされないようにする
       document.getElementById('joinForm').addEventListener('submit', function (e) {
-        if (!window.BT_APP_VERSION) { e.preventDefault(); D.error('app.js 未実行のため入室処理が動かない'); document.getElementById('diag').open = true; }
+        if (!window.BT_APP_VERSION) { e.preventDefault(); D.error('アプリ本体が未実行のため入室処理が動かない'); document.getElementById('diag').open = true; }
       });
       document.getElementById('diagCopy').addEventListener('click', function () {
         var txt = D.text();
@@ -151,7 +151,7 @@
 
   <div id="audios" hidden></div>
   <div id="toast"></div>
-  <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す -->
-  <script type="module" src="app.js?v=8"></script>
+  <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す（js/ 内の import の ?v= も同じ番号にそろえる） -->
+  <script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>

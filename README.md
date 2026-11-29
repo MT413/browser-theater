@@ -1,32 +1,50 @@
-# Browser Theater (lite)
+# Browser Theater
 
-URLを知っている人が同じ部屋に入り、動画の同期視聴・ボイスチャット・テキストチャットを行う最小構成。
+URLを知っている人が同じ部屋に入り、動画の同期視聴・ボイスチャット・テキストチャットを行う。
 HTML / CSS / JS のみ。サーバ不要（GitHub Pages 等の静的ホスティングで公開可能）。
 
-## ローカルで試す
+## ファイル構成
 ```
-py -m http.server 8000
+index.html          画面と診断パネル（診断パネルは本体と独立して動く）
+style.css
+js/
+  config.js         設定（appId・接続方式・リレー・TURN）
+  main.js           画面操作と各モジュールの接続
+  util.js           汎用の小さな道具
+  diag.js           診断パネルへの報告・WebRTCの監視
+  player.js         動画プレイヤー（YouTube / mp4・webm）
+  sync.js           動画の同期制御
+  net/
+    peerjs.js       接続層: PeerJS（既定）
+    trystero.js     接続層: Trystero（比較用）
 ```
-→ `http://localhost:8000/` を開き、生成された `#room=…&key=…` 付きURLを別タブ／別ブラウザでも開く。
 
-## 公開手順（GitHub Pages）
-1. `app.js` 冒頭の `CONFIG.appId` を自分専用の文字列に変更
-2. `index.html` / `style.css` / `app.js` をリポジトリ直下に置いて push
-3. Settings → Pages で公開元ブランチを指定
+## 接続方式の切り替え（URLのクエリ。招待URLに含まれるので全員そろう）
+| URL | 接続方式 |
+|---|---|
+| `/browser-theater/` | PeerJS（既定） |
+| `/browser-theater/?net=trystero` | Trystero 0.21.8 |
+| `/browser-theater/?net=trystero&lib=0.27.0` | Trystero 0.27.0 |
+| `/browser-theater/?net=trystero&relays=default` | Trystero（ライブラリ標準のリレー） |
 
-## 外部依存
-- jsDelivr（esm.run）: Trystero 0.27.0 の配信
-- 公開Nostrリレー: 接続の仲介（シグナリング）のみ。動画操作・音声・チャットの中身はP2Pで直接送受信
-- YouTube IFrame API: YouTube動画の再生
+## PeerJS版の部屋の仕組み
+- 部屋ごとに決まる「窓口ID」= hash(appId|部屋ID|キー) を、最初の入室者が PeerJS Cloud に登録
+- 後から来た人は窓口から名簿を受け取り、各参加者と直接つながる（メッシュ）
+- 窓口の人が抜けたら、残った人が窓口IDを取り直す
+- 心拍で切断を検出（12秒応答なしで切断扱い）
 
-## 切り分け用の表示
-- 入室画面: 処理段階（マイク許可待ち／ライブラリ読み込み／部屋への参加）と失敗理由
-- 参加者一覧: 各参加者の「音声受信中／音声なし」
-- チャット欄: 接続確立・入室・退室・音声受信などのログ（時刻付き）
+## 公開・更新の手順
+1. `js/config.js` の `appId` を自分専用の文字列に変更
+2. リポジトリ直下に `index.html` `style.css` と `js` フォルダごとアップロード
+3. 更新時は `index.html` と `js/` 内の `?v=10` をすべて同じ新しい番号に置換してからアップロード
+4. 反映後、`?v=番号` を付けたURLで開くとキャッシュを避けられる
 
 ## デバッグ
-- 画面左下の「診断」: 各段階の ✅/❌ と収集したエラーを表示。問題があると赤枠で自動展開。「診断情報をコピー」で共有用テキストを取得
-- ファイル更新後は `index.html` の `app.js?v=3` の数字を上げる、または開発者ツールの Network で「Disable cache」をONにして再読み込み
-- 詳細は開発者ツール（F12 / Ctrl+Shift+J）の Console と Network
+- 画面左下の「診断」: 各段階の ✅/❌、エラー、接続履歴。「診断情報をコピー」で共有用テキスト
+- 開発者ツール（F12 / Ctrl+Shift+J）の Console と Network
 
-## Test
+## 外部依存
+- jsDelivr（esm.run）: PeerJS 1.5.5 / Trystero の配信
+- PeerJS Cloud（0.peerjs.com）: 接続の仲介。PeerJS標準設定のSTUN/TURNも使用
+- 公開Nostrリレー: Trystero使用時の接続の仲介
+- YouTube IFrame API
