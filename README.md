@@ -28,3 +28,5 @@ py -m http.server 8000
 - 画面左下の「診断」: 各段階の ✅/❌ と収集したエラーを表示。問題があると赤枠で自動展開。「診断情報をコピー」で共有用テキストを取得
 - ファイル更新後は `index.html` の `app.js?v=3` の数字を上げる、または開発者ツールの Network で「Disable cache」をONにして再読み込み
 - 詳細は開発者ツール（F12 / Ctrl+Shift+J）の Console と Network
+
+## Test
