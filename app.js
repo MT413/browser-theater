@@ -14,8 +14,8 @@ const CONFIG = {
 
 // ===================== 診断 =====================
 // index.html 内の診断パネル（window.BTDiag）へ状況を報告
-const APP_VERSION = '5';
-const diag = window.BTDiag || { set() {}, error() {} };
+const APP_VERSION = '6';
+const diag = window.BTDiag || { set() {}, error() {}, event() {} };
 window.BT_APP_VERSION = APP_VERSION;
 diag.set('app', 'ok', `v${APP_VERSION}`);
 
@@ -389,7 +389,7 @@ function updateMicBtn() {
 // ===================== 参加者・ログ =====================
 function ensurePeer(id) {
   let p = peers.get(id);
-  if (!p) { p = { name: `接続中(${id.slice(0, 4)})`, named: false, audioEl: null, rtt: 0 }; peers.set(id, p); }
+  if (!p) { p = { name: `接続中(${id.slice(0, 4)})`, named: false, audioEl: null, rtt: 0, joinedAt: now() }; peers.set(id, p); }
   return p;
 }
 function renderMembers() {
@@ -473,6 +473,7 @@ $('#joinForm').addEventListener('submit', async (e) => {
         const code = err?.code || 'unknown';
         const msg = `${code}: ${err?.message || ''}${err?.peerId ? `（相手 ${String(err.peerId).slice(0, 4)}）` : ''}`;
         diag.error(`room.onError ${msg}`);
+        diag.event(`エラー ${code}`);
         if (code === 'handshake-failed' || code === 'peer-error') {
           log('⚠ 相手との接続に失敗（TURNサーバが必要な可能性）');
           if (!peers.size) diag.set('peer', 'ng', `${code}（TURNが必要な可能性）`);
@@ -487,6 +488,7 @@ $('#joinForm').addEventListener('submit', async (e) => {
     setupRoom();
     if (localStream) net.addStream(localStream);
     diag.set('room', 'ok', `部屋 ${roomId}`);
+    diag.event(`入室（自分 ${String(selfId).slice(0, 4)}）`);
     diag.set('peer', 'wait', '相手を検索中（相手も同じURLで入室している必要あり）');
     watchRelays(T);
   } catch (err) {
@@ -530,6 +532,7 @@ function setupRoom() {
   net.on('onPeerJoin', (id) => {
     ensurePeer(id);
     log(`接続確立（${id.slice(0, 4)}）`);
+    diag.event(`相手と接続確立 ${id.slice(0, 4)}`);
     diag.set('peer', 'ok', `${peers.size}人と接続`);
     act.hello.send({ name: selfName }, id);
     if (localStream) net.addStream(localStream, id);
@@ -538,6 +541,8 @@ function setupRoom() {
   });
   net.on('onPeerLeave', (id) => {
     const p = peers.get(id);
+    const sec = p?.joinedAt ? Math.round((now() - p.joinedAt) / 1000) : '?';
+    diag.event(`相手が切断 ${id.slice(0, 4)}（${p?.name ?? '不明'}、接続${sec}秒後）`);
     if (p) {
       if (p.audioEl) { p.audioEl.srcObject = null; p.audioEl.remove(); }
       peers.delete(id);
@@ -546,12 +551,12 @@ function setupRoom() {
     diag.set('peer', peers.size ? 'ok' : 'wait', peers.size ? `${peers.size}人と接続` : '相手を検索中');
     renderMembers();
   });
-  net.on('onPeerStream', (stream, id) => attachStream(id, stream));
+  net.on('onPeerStream', (stream, id) => { diag.event(`音声ストリーム受信 ${id.slice(0, 4)}`); attachStream(id, stream); });
 
   act.hello.on((d, id) => {
     const p = ensurePeer(id);
     p.name = cleanName(d?.name);
-    if (!p.named) { p.named = true; log(`${p.name} が入室`); }
+    if (!p.named) { p.named = true; log(`${p.name} が入室`); diag.event(`名前受信 ${id.slice(0, 4)} = ${p.name}`); }
     renderMembers();
   });
   act.sync.on(onSync);

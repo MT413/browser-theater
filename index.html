@@ -15,15 +15,19 @@
       ['room', '部屋への参加'], ['relay', 'リレー接続'], ['peer', '相手との接続']
     ];
     var ICON = { ok: '✅', ng: '❌', wait: '⏳', skip: '➖' };
-    var D = window.BTDiag = { items: {}, errors: [] };
+    var D = window.BTDiag = { items: {}, errors: [], events: [] };
     var ts = function () { return new Date().toTimeString().slice(0, 8); };
     D.set = function (key, state, detail) { D.items[key] = { state: state, detail: detail || '' }; render(); };
+    D.event = function (msg) { D.events.push(ts() + ' ' + msg); if (D.events.length > 80) D.events.shift(); };
     D.error = function (msg) { D.errors.push(ts() + ' ' + msg); if (D.errors.length > 50) D.errors.shift(); render(); };
     D.text = function () {
-      var lines = ['[Browser Theater 診断] ' + new Date().toISOString(), 'URL: ' + location.origin + location.pathname, 'UA: ' + navigator.userAgent];
+      var room = new URLSearchParams(location.hash.slice(1)).get('room') || '(なし)';
+      var lines = ['[Browser Theater 診断] ' + new Date().toISOString(), 'URL: ' + location.origin + location.pathname, '部屋ID: ' + room, 'UA: ' + navigator.userAgent];
       ORDER.forEach(function (o) { var it = D.items[o[0]]; lines.push((it ? ICON[it.state] : '・') + ' ' + o[1] + (it && it.detail ? ' : ' + it.detail : '')); });
       lines.push('--- エラー ---');
-      return lines.concat(D.errors.length ? D.errors : ['なし']).join('\n');
+      lines = lines.concat(D.errors.length ? D.errors : ['なし']);
+      lines.push('--- 接続履歴 ---');
+      return lines.concat(D.events.length ? D.events : ['なし']).join('\n');
     };
     function render() {
       var list = document.getElementById('diagList'); if (!list) return;
@@ -50,6 +54,11 @@
     window.addEventListener('unhandledrejection', function (e) {
       D.error('未処理の例外: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
     });
+    // ページの表示状態・回線状態の変化を記録（iOSはバックグラウンドで通信が止まる場合がある）
+    document.addEventListener('visibilitychange', function () { D.event('ページ' + (document.hidden ? '非表示（バックグラウンド）' : '表示')); });
+    window.addEventListener('pagehide', function () { D.event('pagehide'); });
+    window.addEventListener('online', function () { D.event('回線: オンライン'); });
+    window.addEventListener('offline', function () { D.event('回線: オフライン'); });
     document.addEventListener('DOMContentLoaded', function () {
       var file = location.protocol === 'file:';
       D.set('page', file ? 'ng' : 'ok', file ? 'file:// で開いている → ローカルサーバ経由（http://localhost:8000/）で開く' : location.origin);
@@ -143,6 +152,6 @@
   <div id="audios" hidden></div>
   <div id="toast"></div>
   <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す -->
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>
