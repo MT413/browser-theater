@@ -59,6 +59,10 @@ main {
   position: absolute; inset: 0; margin: auto; width: 260px; height: 56px;
   font-size: 16px; background: rgba(20, 24, 32, .9);
 }
+/* ミュートで再生中は画面をふさがないよう右上に小さく表示 */
+#resumeBtn.corner {
+  inset: 10px 10px auto auto; margin: 0; width: auto; height: auto; padding: 8px 14px; font-size: 14px;
+}
 
 aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
