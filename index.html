@@ -133,7 +133,7 @@
       <div class="panel">
         <div class="bar">
           <button id="micBtn" type="button">🎤 マイク</button>
-          <label class="small nowrap">VC全体 <input id="vcVol" type="range" min="0" max="200" step="5" value="100"> <span id="vcVolVal"></span></label>
+          <label class="small nowrap">VC全体 <input id="vcVol" type="range" min="0" max="400" step="5" value="100"> <span id="vcVolVal"></span></label>
         </div>
         <label class="small row"><input id="vcCompat" type="checkbox"> 互換再生（声が返る等の問題が出る場合。個別の左右・増幅なし）</label>
         <p id="volNote" class="small muted" hidden></p>
@@ -164,6 +164,7 @@
   <div id="audios" hidden></div>
   <div id="toast"></div>
   <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す（js/ 内の import の ?v= も同じ番号にそろえる） -->
-  <script type="module" src="js/main.js?v=14"></script>
+  <button id="pttBtn" type="button" hidden aria-label="押している間だけ話す">🎤<br>押して話す</button>
+  <script type="module" src="js/main.js?v=16"></script>
 </body>
 </html>

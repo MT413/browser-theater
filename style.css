@@ -139,3 +139,25 @@ aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 #queueList .qt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 #queueList button { padding: 0 8px; font-size: 12px; }
 #queueEmpty { margin: 4px 0 0; }
+
+/* プッシュトゥトーク（スマホ） */
+#pttBtn {
+  position: fixed; z-index: 25;
+  right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom));
+  width: 104px; height: 104px; border-radius: 50%; padding: 0;
+  font-size: 15px; font-weight: 700; line-height: 1.3;
+  background: #1d3a48; border: 3px solid var(--accent); box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#pttBtn[hidden] { display: none; }
+#pttBtn.starting { background: #4a3a12; border-color: #ffb74d; }
+#pttBtn.talking { background: #5a1d22; border-color: var(--danger); transform: scale(1.08); }
+#pttBtn.error { background: #3a1f22; border-color: var(--danger); }
+/* ボタンに隠れないよう、ページ下部に余白 */
+body.ptt main { padding-bottom: 130px; }
+/* スマホ横向き: ボタン用に右側の列を空け、動画や「ホストに合わせる」と重ならないようにする */
+@media (orientation: landscape) and (max-height: 600px) {
+  body.ptt main { padding-bottom: 12px; padding-right: calc(140px + env(safe-area-inset-right)); }
+  body.ptt #pttBtn { width: 112px; height: 112px; }
+}
