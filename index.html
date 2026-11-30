@@ -13,7 +13,7 @@
       ['page', 'ページの配信方法'], ['secure', '安全な接続（HTTPS/localhost）'], ['micapi', 'マイクAPI'], ['crypto', '暗号機能（Web Crypto）'],
       ['app', 'アプリ本体の実行'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み（SRI照合）'],
       ['room', '部屋への参加'], ['signal', '接続仲介（シグナリング）'], ['webrtc', 'WebRTC（P2P）接続'],
-      ['verify', '相互検証（中間者対策）'], ['peer', '相手との接続'], ['host', 'ホスト']
+      ['verify', '相互検証（中間者対策）'], ['peer', '相手との接続'], ['host', 'ホスト'], ['vc', 'VC再生']
     ];
     var ICON = { ok: '✅', ng: '❌', wait: '⏳', skip: '➖' };
     var D = window.BTDiag = { items: {}, errors: [], events: [] };
@@ -119,20 +119,28 @@
       <form id="srcForm" class="bar">
         <input id="srcInput" placeholder="YouTube URL または .mp4 / .webm の直リンク">
         <button type="submit">読込（ホスト）</button>
-        <label class="small nowrap">動画音量 <input id="vidVol" type="range" min="0" max="100" value="80"></label>
+        <button id="enqueueBtn" type="button">＋キュー</button>
+        <label id="vidVolLabel" class="small nowrap">動画音量 <input id="vidVol" type="range" min="0" max="100" value="80"></label>
       </form>
+      <div id="queuePanel" class="panel">
+        <div class="bar"><h2>再生キュー <span id="queueCount"></span></h2><button id="nextBtn" type="button" hidden>⏭ 次へ</button></div>
+        <ol id="queueList"></ol>
+        <p id="queueEmpty" class="small muted"></p>
+      </div>
     </section>
 
     <aside>
       <div class="panel">
         <div class="bar">
           <button id="micBtn" type="button">🎤 マイク</button>
-          <label class="small nowrap">VC音量 <input id="vcVol" type="range" min="0" max="100" value="100"></label>
+          <label class="small nowrap">VC全体 <input id="vcVol" type="range" min="0" max="200" step="5" value="100"> <span id="vcVolVal"></span></label>
         </div>
+        <label class="small row"><input id="vcCompat" type="checkbox"> 互換再生（声が返る等の問題が出る場合。個別の左右・増幅なし）</label>
+        <p id="volNote" class="small muted" hidden></p>
         <button id="audioUnlockBtn" type="button" hidden>🔈 VC音声を有効化</button>
       </div>
       <div class="panel">
-        <h2>参加者</h2>
+        <h2>参加者 <span class="small muted">🎚 で人ごとの音量・左右</span></h2>
         <ul id="members"></ul>
       </div>
       <div class="panel chat">
@@ -156,6 +164,6 @@
   <div id="audios" hidden></div>
   <div id="toast"></div>
   <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す（js/ 内の import の ?v= も同じ番号にそろえる） -->
-  <script type="module" src="js/main.js?v=13"></script>
+  <script type="module" src="js/main.js?v=14"></script>
 </body>
 </html>
