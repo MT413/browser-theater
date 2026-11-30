@@ -55,14 +55,15 @@ main {
   width: 100%; height: 100%; display: block; border: 0;
 }
 .placeholder { display: grid !important; place-items: center; color: var(--muted); }
-#resumeBtn {
-  position: absolute; inset: 0; margin: auto; width: 260px; height: 56px;
-  font-size: 16px; background: rgba(20, 24, 32, .9);
+/* 同期バー */
+#syncBar {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+  justify-content: space-between;
 }
-/* ミュートで再生中は画面をふさがないよう右上に小さく表示 */
-#resumeBtn.corner {
-  inset: 10px 10px auto auto; margin: 0; width: auto; height: auto; padding: 8px 14px; font-size: 14px;
-}
+#syncInfo { flex: 1; min-width: 0; }
+#syncInfo.warn { color: #ffb74d; }
+#syncBtn { background: #1d3a48; border-color: var(--accent); font-weight: 600; padding: 8px 16px; }
+input:disabled { opacity: .6; }
 
 aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }

@@ -11,8 +11,9 @@
   (function () {
     var ORDER = [
       ['page', 'ページの配信方法'], ['secure', '安全な接続（HTTPS/localhost）'], ['micapi', 'マイクAPI'], ['crypto', '暗号機能（Web Crypto）'],
-      ['app', 'アプリ本体の実行'], ['net', '接続方式'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み'],
-      ['room', '部屋への参加'], ['signal', '接続仲介（シグナリング）'], ['webrtc', 'WebRTC（P2P）接続'], ['peer', '相手との接続']
+      ['app', 'アプリ本体の実行'], ['mic', 'マイク取得'], ['lib', 'ライブラリ読み込み（SRI照合）'],
+      ['room', '部屋への参加'], ['signal', '接続仲介（シグナリング）'], ['webrtc', 'WebRTC（P2P）接続'],
+      ['verify', '相互検証（中間者対策）'], ['peer', '相手との接続'], ['host', 'ホスト']
     ];
     var ICON = { ok: '✅', ng: '❌', wait: '⏳', skip: '➖' };
     var D = window.BTDiag = { items: {}, errors: [], events: [] };
@@ -109,12 +110,15 @@
   <main>
     <section id="stage">
       <div id="playerWrap">
-        <div id="playerHost"><div class="placeholder">動画URLを読み込むと全員の画面で同期再生</div></div>
-        <button id="resumeBtn" type="button" hidden>▶ クリックして同期再生</button>
+        <div id="playerHost"><div class="placeholder">ホストが動画を選ぶと、全員の画面に読み込まれる</div></div>
+      </div>
+      <div id="syncBar" class="bar">
+        <span id="syncInfo" class="small">入室すると表示</span>
+        <button id="syncBtn" type="button" hidden>⟳ ホストに合わせる</button>
       </div>
       <form id="srcForm" class="bar">
         <input id="srcInput" placeholder="YouTube URL または .mp4 / .webm の直リンク">
-        <button type="submit">読込（全員）</button>
+        <button type="submit">読込（ホスト）</button>
         <label class="small nowrap">動画音量 <input id="vidVol" type="range" min="0" max="100" value="80"></label>
       </form>
     </section>
@@ -152,6 +156,6 @@
   <div id="audios" hidden></div>
   <div id="toast"></div>
   <!-- ?v= を変えるとブラウザのキャッシュを使わず読み直す（js/ 内の import の ?v= も同じ番号にそろえる） -->
-  <script type="module" src="js/main.js?v=12"></script>
+  <script type="module" src="js/main.js?v=13"></script>
 </body>
 </html>

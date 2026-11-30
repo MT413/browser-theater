@@ -1,55 +1,70 @@
-# Browser Theater
+# Browser Theater（v13）
 
-URLを知っている人が同じ部屋に入り、動画の同期視聴・ボイスチャット・テキストチャットを行う。
-HTML / CSS / JS のみ。サーバ不要（GitHub Pages 等の静的ホスティングで公開可能）。
+URLを知っている人が同じ部屋に入り、動画の視聴・ボイスチャット・テキストチャットを行う。
+HTML / CSS / JS のみ。サーバ不要（GitHub Pages 等の静的ホスティングで公開可能）。PC・iPhone 両対応。
 
 ## ファイル構成
 ```
 index.html          画面と診断パネル（診断パネルは本体と独立して動く）
 style.css
 js/
-  config.js         設定（appId・接続方式・リレー・TURN）
+  config.js         設定（appId・PeerJSの配信元とSRI指紋・TURN・同期の間隔）
   main.js           画面操作と各モジュールの接続
   util.js           汎用の小さな道具
   diag.js           診断パネルへの報告・WebRTCの監視
   player.js         動画プレイヤー（YouTube / mp4・webm）
-  sync.js           動画の同期制御
+  hostsync.js       ホスト基準の動画同期
   net/
-    peerjs.js       接続層: PeerJS（既定）
-    trystero.js     接続層: Trystero（比較用）
+    peerjs.js       接続層: PeerJS 1.5.5（SRI読み込み・相互検証つき）
 ```
+v12 以前の `app.js` `js/sync.js` `js/net/trystero.js` は不要。リポジトリから削除する。
 
-## 接続方式の切り替え（URLのクエリ。招待URLに含まれるので全員そろう）
-| URL | 接続方式 |
-|---|---|
-| `/browser-theater/` | PeerJS（既定） |
-| `/browser-theater/?net=trystero` | Trystero 0.21.8 |
-| `/browser-theater/?net=trystero&lib=0.27.0` | Trystero 0.27.0 |
-| `/browser-theater/?net=trystero&relays=default` | Trystero（ライブラリ標準のリレー） |
+## 部屋とキー
+- 招待URL: `https://<ユーザー名>.github.io/browser-theater/#room=<部屋ID>&key=<部屋のキー>`
+- `#` 以降はブラウザからサーバへ送信されない（GitHub・PeerJS Cloud とも受け取らない）
+- キーは80ビット相当の乱数。招待URLを知る人だけが入室できる
 
-## PeerJS版の部屋の仕組み
-- 部屋ごとに決まる「窓口ID」= hash(appId|部屋ID|キー) を、最初の入室者が PeerJS Cloud に登録
-- 後から来た人は窓口から名簿を受け取り、各参加者と直接つながる（メッシュ）
-- 窓口の人が抜けたら、残った人が窓口IDを取り直す
-- 心拍で切断を検出（12秒応答なしで切断扱い）
+## 動画同期の仕様（ホスト基準）
+- ホスト = 部屋に最も長くいる人（最初に部屋を建てた人）。👑 で表示
+- ホストだけが動画を選べる。選ぶと全員の画面で自動読み込み（再生はしない）
+- ホストは再生状態（動画・再生中か・位置）を2秒ごとと操作のたびに全員へ配信
+- ビジターは画面上部の「⟳ ホストに合わせる」を押すと、ホストの現在位置へ移動し、再生／停止もホストに合わせる
+  - タップの中で再生を始めるため、iPhone の自動再生制限にかからない
+  - ずれ（秒）と再生状態の違いは同じ行に常時表示。1秒以上ずれると色が変わる
+- ビジター自身の操作は他の人に影響しない
+- ホストが抜けたら（突然の切断でも約12〜15秒で検出）、次に長くいる人へ自動で引き継ぐ
 
-## 動画同期の仕様
-- 誰かが再生を押すと、全員が同じ位置で読み込みを済ませ、2秒後に一斉に再生開始
-- 自動再生が拒否された端末（iPhoneなど）はミュートで同時に再生し、右上の「🔇 タップで音声ON」で音声を有効化
-- 再生中のずれは代表者の位置を基準に補正（1秒以上ずれたら位置合わせ）
+## セキュリティの仕組み
+| 脅威 | 対策 | 状態 |
+|---|---|---|
+| 通信の盗聴 | WebRTC の暗号化（DTLS-SRTP）。映像・音声・チャットは参加者間で直接やり取り | 防止 |
+| 仲介サーバによる成りすまし・中間者攻撃 | 接続ごとに双方が見ている暗号鍵の指紋を、部屋のキーから作ったHMACで署名して照合。不一致は切断（データ・音声の両方） | 検出して拒否（キーが漏れていないことが前提） |
+| キーを知らない者の入室・名簿の取得 | 窓口と参加者が乱数への署名で互いにキーを知っていることを確認してから名簿を渡す | 防止 |
+| 配信元（jsDelivr）でのライブラリ改ざん | SRI（integrity属性）で指紋を照合。違えば読み込みを拒否 | 防止 |
+| IPアドレスが仲介サーバ・TURN・参加者に見える | — | 許容 |
+| 仲介サーバ（PeerJS Cloud）の停止・妨害 | — | 許容（入室できなくなる。通信内容は守られる） |
+| PeerJS 自体の未知の不具合 | バージョン固定 | 許容 |
+| YouTube の読み込むスクリプト | — | 信頼する前提 |
 
 ## 公開・更新の手順
-1. `js/config.js` の `appId` を自分専用の文字列に変更
-2. リポジトリ直下に `index.html` `style.css` と `js` フォルダごとアップロード
-3. 更新時は `index.html` と `js/` 内の `?v=12` をすべて同じ新しい番号に置換してからアップロード
-4. 反映後、`?v=番号` を付けたURLで開くとキャッシュを避けられる
+1. `js/config.js` の `appId` を自分専用の文字列に変更（全員同じ値になる。変更すると既存の招待URLは別の部屋になる）
+2. リポジトリ直下に `index.html` `style.css` `README.md` と `js` フォルダごとアップロード。旧ファイルは削除
+3. 更新時は `index.html` と `js/` 内の `?v=13` をすべて同じ新しい番号に置換してからアップロード
+4. 反映後、`?v=13` を付けたURL（例: `/browser-theater/?v=13#room=...`）で開くとキャッシュを避けられる
+
+## 任意設定（js/config.js）
+- `turnCredentialsUrl`: 公開キー型の TURN（例: Metered Open Relay）の認証情報URL。モバイル回線で繋がらない場合に設定
+- `iceServers`: ICEサーバの固定設定
+- `server`: 自前の PeerServer を使う場合の接続先
+- PeerJS のバージョンを変える場合は `url` と `integrity`（jsDelivr の SRI 値）を必ず一緒に変更
 
 ## デバッグ
 - 画面左下の「診断」: 各段階の ✅/❌、エラー、接続履歴。「診断情報をコピー」で共有用テキスト
+  - 「相互検証」に NG が出たら、中間者攻撃・キー違いの可能性。招待URLを作り直す
+  - 「ライブラリ読み込み（SRI照合）」で止まる場合、配信障害または改ざん
 - 開発者ツール（F12 / Ctrl+Shift+J）の Console と Network
 
 ## 外部依存
-- jsDelivr（esm.run）: PeerJS 1.5.5 / Trystero の配信
-- PeerJS Cloud（0.peerjs.com）: 接続の仲介。PeerJS標準設定のSTUN/TURNも使用
-- 公開Nostrリレー: Trystero使用時の接続の仲介
+- jsDelivr: PeerJS 1.5.5 単体版の配信（SRIで固定）
+- PeerJS Cloud（0.peerjs.com）: 接続の仲介。PeerJS標準設定の STUN/TURN も使用
 - YouTube IFrame API
